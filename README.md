@@ -108,7 +108,7 @@ app/mcp_stock_markets/
 ├── constants/     # settings that are not configuration: market hours, the agent's instructions…
 └── static/        # the web app: plain HTML, CSS and JavaScript
 tests/             # mirrors app/; tests/support/ holds fakes for outside services
-deploy/            # deploy scripts, nginx site, backup container
+deploy/            # deploy scripts, nginx sites (live and retired), backup container
 ```
 
 ## Deploying
@@ -158,6 +158,23 @@ Then start a local copy of the app against it
 **Real recovery**: the same download and decryption; then stop both app colors,
 `pg_restore --clean --if-exists` into the live database, and start the color nginx points at. Up to a day of
 data can be lost.
+
+### Retiring the service
+
+`deploy/nginx-retired.conf` replaces the site with a farewell page, answered by nginx alone with 410 Gone for
+every path, so nothing behind it needs to run:
+
+1. Stop the app color nginx points at (`docker stop mcp_stock_markets-app-<color>`).
+2. Run the backup sidecar once more, so the last backup holds the final data
+   (`docker exec mcp_stock_markets-backup bash /backup/backup.sh`), and copy that dump somewhere the bucket's
+   lifecycle rule does not expire it. Check that the backup private key is still at hand.
+3. Copy the current site file aside, then install `deploy/nginx-retired.conf` in its place, keeping certbot's
+   `ssl_*` lines and its port-80 block. Run `sudo nginx -t`, then `sudo nginx -s reload`.
+4. Stop the backup sidecar and the database. Stopped, not removed: the data volume stays on the server.
+
+While retired, `deploy-prod.sh` refuses to deploy, since no `proxy_pass` names a color. To bring the service
+back: start the database, the backup sidecar and the app color, put the saved site file back, then `nginx -t`
+and reload.
 
 ## Limitations
 
